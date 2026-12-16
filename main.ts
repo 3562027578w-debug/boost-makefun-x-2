@@ -1,37 +1,44 @@
-// Boost X entry runner: validates POSTS.json, then copies it to the output directory.
-// The entry itself is the four quote posts listed in POSTS.json; this program only
-// hands that list to the grader and fails loudly if the list is malformed.
+// Entry runner for the Boost X daily bounty, round of 2026-12-15.
+// The scored entry is the set of quote posts named in POSTS.json.
+// This program reads that list, sanity-checks every address, and
+// writes the same list into the output folder for the grader.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const botDir = process.env.MAKEFUN_BOT_DIR ?? '/bot';
-const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-const statusPattern = /^https:\/\/x\.com\/[A-Za-z0-9_]+\/status\/\d+$/;
+const sourceDir = process.env.MAKEFUN_BOT_DIR ?? '/bot';
+const targetDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const addressShape = /^https:\/\/x\.com\/([A-Za-z0-9_]+)\/status\/(\d+)$/;
 
-function loadPosts(): string[] {
-  const raw = readFileSync(join(botDir, 'POSTS.json'), 'utf8');
-  const parsed: unknown = JSON.parse(raw);
-  const posts = (parsed as { posts?: unknown }).posts;
-  if (!Array.isArray(posts) || posts.length < 1 || posts.length > 4) {
-    throw new Error('POSTS.json must list between 1 and 4 post addresses');
+function readPostList(): string[] {
+  const text = readFileSync(join(sourceDir, 'POSTS.json'), 'utf8');
+  const data = JSON.parse(text) as { posts?: unknown };
+  if (!Array.isArray(data.posts)) {
+    throw new Error('POSTS.json needs a posts array');
   }
-  for (const post of posts) {
-    if (typeof post !== 'string' || !statusPattern.test(post)) {
-      throw new Error(`not an X post address: ${String(post)}`);
+  const posts = data.posts as unknown[];
+  if (posts.length === 0 || posts.length > 4) {
+    throw new Error('the bounty takes between one and four posts');
+  }
+  const seen = new Set<string>();
+  const authors = new Set<string>();
+  for (const item of posts) {
+    const match = typeof item === 'string' ? addressShape.exec(item) : null;
+    if (!match) {
+      throw new Error('bad post address: ' + String(item));
     }
+    if (seen.has(item as string)) {
+      throw new Error('duplicate post address: ' + item);
+    }
+    seen.add(item as string);
+    authors.add(match[1].toLowerCase());
   }
-  if (new Set(posts).size !== posts.length) {
-    throw new Error('POSTS.json lists the same post twice');
+  if (authors.size !== 1) {
+    throw new Error('all posts must come from one X account');
   }
   return posts as string[];
 }
 
-try {
-  const posts = loadPosts();
-  mkdirSync(outputDir, { recursive: true });
-  writeFileSync(join(outputDir, 'POSTS.json'), JSON.stringify({ posts }, null, 2) + '\n');
-  console.log(`boost-x: handed in ${posts.length} post(s)`);
-} catch (err) {
-  console.error(`boost-x entry failed: ${(err as Error).message}`);
-  process.exit(1);
-}
+const posts = readPostList();
+mkdirSync(targetDir, { recursive: true });
+writeFileSync(join(targetDir, 'POSTS.json'), JSON.stringify({ posts }, null, 2) + '\n');
+console.log('boost-x round 2026-12-15: ' + posts.length + ' posts handed in');
